@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>스마트 좌석 배치 시스템 v1.14 (색상변경추가)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { 
+            --primary: #a2d2ff;     --secondary: #cdb4db;   --accent: #ffafcc;      --mint: #b9fbc0;        
+            --bg: #f8f9fa;          --card-bg: #ffffff;     --text-main: #4b4b4b;   --font-main: 'Gowun Dodum', sans-serif;
+            --danger: #ff7675;      --danger-bg: #fff5f5;
+            --id-size: 16px; 
+            --name-size: 18px;
+        }
+        
+        body { font-family: var(--font-main); background-color: var(--bg); margin: 0; padding: 20px; color: var(--text-main); overflow-x: hidden; }
+        .container { display: flex; gap: 20px; max-width: 1600px; margin: 0 auto; align-items: flex-start; }
+        
+        .left-panel { width: 450px; flex-shrink: 0; display: flex; flex-direction: column; gap: 15px; }
+        .left-panel.hidden { width: 0; margin-right: -20px; opacity: 0; transform: translateX(-100%); pointer-events: none; transition: all 0.3s; }
+
+        .menu-card { background: var(--card-bg); border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); padding: 18px; border: 1px solid #f0f0f0; }
+        .card-title { font-size: 1.1rem; font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; align-items: center; color: #555; }
+        .card-title::after { content: '▼'; font-size: 0.8rem; transition: transform 0.3s; color: #ccc; }
+        .card-title.closed::after { transform: rotate(-90deg); }
+        .card-content { display: none; margin-top: 15px; }
+
+        .student-row.error-row { border: 2.5px solid var(--danger) !important; background-color: var(--danger-bg) !important; animation: shake 0.5s; }
+        @keyframes shake { 0%, 100% {transform: translateX(0);} 25% {transform: translateX(-5px);} 75% {transform: translateX(5px);} }
+
+        .help-item { margin-bottom: 10px; font-size: 0.88rem; line-height: 1.6; color: #555; display: flex; gap: 8px; }
+        .help-item b { color: #222; white-space: nowrap; }
+
+        .input-mode-selector { display: flex; background: #f0f0f0; border-radius: 10px; padding: 4px; margin-bottom: 15px; gap: 5px; }
+        .input-mode-selector label { flex: 1; text-align: center; padding: 8px; font-size: 0.82rem; cursor: pointer; border-radius: 7px; }
+        .input-mode-selector input { display: none; }
+        .input-mode-selector input:checked + span { background: white; display: block; border-radius: 6px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); font-weight: bold; color: var(--secondary); padding: 5px 0; }
+
+        #studentList { max-height: 350px; overflow-y: auto; margin-bottom: 10px; padding-top: 10px; border-bottom: 1px solid #eee; scroll-behavior: smooth; }
+        .student-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; padding: 12px; border-radius: 12px; background: #ffffff; border: 1px solid #e0e0e0; transition: all 0.2s; }
+        .student-row-top { display: flex; gap: 6px; align-items: center; }
+        .student-row input[type="text"] { padding: 8px 4px; border: 1.5px solid #999; border-radius: 8px; font-family: var(--font-main); font-size: 0.9rem; font-weight: 800; }
+        .w-small { width: 25px; text-align: center; } 
+        .w-mid { width: 38px; text-align: center; }   
+        .w-full { flex-grow: 1; }
+        
+        .palette { display: flex; gap: 8px; margin-top: 8px; padding-left: 38px; }
+        .color-chip { width: 24px; height: 24px; border-radius: 6px; border: 2px solid #000; cursor: pointer; }
+
+        button { cursor: pointer; border: none; border-radius: 10px; font-weight: bold; font-family: var(--font-main); transition: 0.2s; }
+        .btn-full { width: 100%; padding: 12px; margin: 4px 0; font-size: 0.95rem; }
+        .btn-main { background-color: var(--primary); color: #446080; font-size: 1.05rem; padding: 16px; box-shadow: 0 4px 10px rgba(162, 210, 255, 0.4); }
+        .btn-sub { background-color: var(--mint); color: #3e5a41; font-size: 1.05rem; padding: 16px; box-shadow: 0 4px 10px rgba(185, 251, 192, 0.4); }
+
+        .right-panel { flex-grow: 1; background: var(--card-bg); padding: 40px; border-radius: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.03); min-height: 800px; display: flex; flex-direction: column; align-items: center; }
+        
+        #viewContainer { display: flex; flex-direction: column; align-items: center; width: 100%; transition: transform 1s ease-in-out; transform-origin: center center; }
+        #viewContainer.teacher-view { transform: rotate(180deg); }
+        .seat-inner, .chalkboard { transition: transform 1s ease-in-out; }
+        #viewContainer.teacher-view .seat-inner, #viewContainer.teacher-view .chalkboard { transform: rotate(180deg); }
+
+        #seatingGrid { display: grid; gap: 15px; justify-content: center; padding: 10px; }
+        .seat { width: 110px; height: 110px; border: 1.5px solid #adb5bd; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #fff; cursor: grab; box-sizing: border-box; }
+        .seat.assigned { border: 2.5px solid #333; }
+        .seat.missing { background-color: #f1f3f5 !important; border: 1px dashed #dee2e6; color: #adb5bd; cursor: default; }
+        .chalkboard { width: 60%; max-width: 500px; height: 50px; background: #4a6741; color: white; border: 8px solid #d4a373; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; font-weight: bold; margin-bottom: 40px; }
+
+        .s-id { font-size: var(--id-size); margin-bottom: 5px; color: #666; font-weight: bold; text-align: center; }
+        .s-name { font-size: var(--name-size); font-weight: bold; color: #000; text-align: center; width: 100%; padding: 0 5px; box-sizing: border-box; word-break: keep-all; overflow-wrap: break-word; line-height: 1.2; }
+
+        .history-item { padding: 10px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; font-size: 0.85rem; align-items: center; }
+        .history-info { cursor: pointer; color: #334a63; font-weight: bold; flex-grow: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 10px; }
+        .btn-edit { color: #0984e3; background: #e1f5fe; padding: 4px 8px; border-radius: 5px; font-size: 0.75rem; margin-right: 5px; }
+        .btn-del { color: #d63031; background: #ffebee; padding: 4px 8px; border-radius: 5px; font-size: 0.75rem; }
+
+        #btn-open-menu { position: fixed; left: 15px; top: 15px; z-index: 100; display: none; background: #fff; border: 2px solid var(--primary); padding: 10px 15px; border-radius: 12px; font-weight: bold; }
+        
+        /* Modal for Color Picker */
+        .modal-overlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; justify-content:center; align-items:center; }
+        .modal-card { background:white; padding:25px; border-radius:20px; text-align:center; box-shadow:0 10px 25px rgba(0,0,0,0.2); width: 300px; }
+        .modal-palette { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin: 20px 0; }
+        .modal-chip { width: 35px; height: 35px; border-radius: 8px; border: 2px solid #555; cursor: pointer; transition: transform 0.2s; }
+        .modal-chip:hover { transform: scale(1.1); }
+
+        @media print {
+            .left-panel, #btn-open-menu, .modal-overlay { display: none !important; }
+            body { padding: 0; background-color: white; }
+            .right-panel { box-shadow: none; border: none; padding: 0; width: 100%; display: flex !important; justify-content: center; }
+            .seat.missing { visibility: hidden !important; }
+            .seat { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            #viewContainer, .seat-inner, .chalkboard { transition: none; }
+        }
+    </style>
+</head>
+<body>
+
+<button id="btn-open-menu" onclick="toggleMenu()">◀ 메뉴 열기</button>
+
+<div class="container" id="mainContainer">
+    <div class="left-panel" id="sidePanel">
+        <button onclick="toggleMenu()" style="width:100%; padding:12px; background:var(--primary); color:#334a63; border-radius:10px; margin-bottom:10px; font-weight:bold;">◀ 메뉴 접기</button>
+
+        <div class="menu-card" style="border: 2px solid var(--primary); background: #fdfdff;">
+            <div class="card-title" onclick="toggleSection(this)">💡 스마트 사용 가이드</div>
+            <div class="card-content" style="display: block;">
+                <div class="help-item"><b>① 중복 체크:</b> 성명, 학번이 중복되면 <b>빨간색 테두리</b>로 알려줍니다.</div>
+                <div class="help-item"><b>② 엑셀 활용:</b> 학번/성명 혹은 학년·반·번호만 있어도 자동 인식하여 불러옵니다.</div>
+                <div class="help-item"><b>③ 드래그&드롭:</b> 배치된 학생을 다른 자리로 끌어서 위치를 자유롭게 바꿀 수 있습니다.</div>
+                <div class="help-item"><b>④ 색상 변경:</b> 배치된 학생을 <b>더블클릭</b>하면 색상을 변경할 수 있습니다.</div>
+                <div class="help-item"><b>⑤ 빈자리(X):</b> 빈 의자를 <b>더블클릭</b>하면 배치에서 제외됩니다.</div>
+            </div>
+        </div>
+
+        <div class="menu-card">
+            <div class="card-title closed" onclick="toggleSection(this)">📂 명단 및 엑셀 관리</div>
+            <div class="card-content">
+                <div style="display:flex; gap:5px; margin-bottom:10px;">
+                    <button class="btn-full" style="background:#e8f4ff; color:#0056b3; border:1px solid #b3d7ff;" onclick="document.getElementById('excelInput').click()">📁 엑셀 가져오기</button>
+                    <button class="btn-full" style="background:#f1f3f5; color:#495057; border:1px solid #ced4da;" onclick="exportToExcel()">💾 엑셀 백업</button>
+                    <input type="file" id="excelInput" hidden accept=".xlsx, .xls" onchange="importFromExcel(event)">
+                </div>
+
+                <div class="input-mode-selector">
+                    <label><input type="radio" name="inputMode" id="mode-detail" value="detail" onchange="changeInputMode()" checked><span>학년/반/번호</span></label>
+                    <label><input type="radio" name="inputMode" id="mode-simple" value="simple" onchange="changeInputMode()"><span>학번/성명</span></label>
+                </div>
+                <div id="studentList"></div>
+                <div style="display:flex; gap:5px;">
+                    <button class="btn-full" style="flex:2; background:#f0f4f8; border:1px dashed var(--primary); color:#334a63;" onclick="addStudentRow('', '', '', true)">➕ 학생 추가</button>
+                    <button class="btn-full" style="flex:1; background:#fff0f0; border:1px solid var(--danger); color:var(--danger);" onclick="clearAllStudents()">🗑️ 전체 삭제</button>
+                </div>
+                <button class="btn-full" style="background:var(--mint); margin-top:10px;" onclick="saveMasterList()">✔ 현재 명단 브라우저에 저장</button>
+            </div>
+        </div>
+
+        <div class="menu-card">
+            <div class="card-title closed" onclick="toggleSection(this)">⚙️ 배치판 설정 및 디자인</div>
+            <div class="card-content">
+                <div style="display:flex; align-items:center; justify-content:center; gap:8px; margin-bottom:15px;">
+                    <input type="number" id="rows" value="6" style="width:40px;"> 행 × <input type="number" id="cols" value="6" style="width:40px;"> 열
+                    <button onclick="generateGrid()" style="background:#555; color:white; padding:7px 10px; border-radius:8px;">배치판 갱신</button>
+                </div>
+
+                <div style="text-align:center; margin-bottom:15px; font-size:0.9rem; background:#f1f3f5; padding:10px; border-radius:8px; color:#495057; display:flex; justify-content:space-around;">
+                    <span>👥 학생 수: <b id="dispStudentCount" style="color:#0984e3; font-size:1.05rem;">0</b>명</span>
+                    <span>🪑 실제 좌석: <b id="dispSeatCount" style="color:#2d3436; font-size:1.05rem;">0</b>석</span>
+                </div>
+
+                <div style="display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:15px; font-size: 0.85rem;">
+                    학번 크기: <input type="number" id="idSizeInput" value="16" style="width:40px;" oninput="updateStyles()"> px | 
+                    성명 크기: <input type="number" id="nameSizeInput" value="18" style="width:40px;" oninput="updateStyles()"> px
+                </div>
+            </div>
+        </div>
+
+        <div class="menu-card">
+            <div class="card-title closed" onclick="toggleSection(this)">🕒 배치 이력 보관함</div>
+            <div class="card-content">
+                <button class="btn-full" style="background:var(--secondary); color:white;" onclick="saveHistory()">💾 현재 배치 상태 저장</button>
+                <div id="historyList" style="margin-top:10px;"></div>
+            </div>
+        </div>
+
+        <div style="display:flex; gap:10px; margin-top:10px;">
+            <button class="btn-full btn-main" style="flex:1;" onclick="startRandomPlacement()">🎲 랜덤 배치</button>
+            <button class="btn-full btn-sub" style="flex:1;" onclick="startNumberedPlacement()">🔢 번호순 배치</button>
+        </div>
+
+        <div style="display:flex; gap:10px;">
+            <button class="btn-full" style="flex:1; background:#333; color:white;" onclick="toggleReverse()">🔄 시점 180도 반전</button>
+            <button class="btn-full" style="flex:1.2; background:#eee;" onclick="window.print()">🖨 배치표 인쇄하기</button>
+        </div>
+    </div>
+
+    <div class="right-panel">
+        <div id="viewContainer">
+            <div class="chalkboard" id="board">칠 판 (앞)</div>
+            <div id="seatingGrid"></div>
+        </div>
+    </div>
+</div>
+
+<div id="colorModal" class="modal-overlay">
+    <div class="modal-card">
+        <h3 style="margin: 0; color: #333;">좌석 색상 변경</h3>
+        <p style="margin: 5px 0 15px; font-size: 0.9rem; color: #666;">원하는 색상을 선택하세요.</p>
+        <div id="modalPalette" class="modal-palette"></div>
+        <button class="btn-full" style="background:#555; color:white; width: 100px; padding: 10px;" onclick="closeColorModal()">닫기</button>
+    </div>
+</div>
+
+<script>
+    let draggedElement = null;
+    let seatHistory = []; 
+    const vividPastelPalette = ['#ffffff', '#FFEBEE', '#FFF8E1', '#FFFDE7', '#F1F8E9', '#E0F7FA', '#E8EAF6', '#F3E5F5'];
+    let targetSeatForColorChange = null;
+
+    window.onload = () => { 
+        loadMasterList(); 
+        loadHistoryFromStorage(); 
+        generateGrid(true); 
+        updateStyles(); 
+        updateCounts(); 
+        initColorModal(); // 모달 초기화
+    };
+
+    function toggleSection(el) { 
+        const content = el.nextElementSibling; 
+        el.classList.toggle('closed'); 
+        content.style.display = (el.classList.contains('closed')) ? "none" : "block"; 
+    }
+    
+    function toggleMenu() { 
+        const panel = document.getElementById('sidePanel');
+        panel.classList.toggle('hidden');
+        document.getElementById('btn-open-menu').style.display = panel.classList.contains('hidden') ? 'block' : 'none';
+    }
+
+    function toggleReverse() {
+        const vc = document.getElementById('viewContainer'); 
+        vc.classList.toggle('teacher-view');
+        document.getElementById('board').innerText = vc.classList.contains('teacher-view') ? "교탁 (선생님 시점)" : "칠 판 (앞)";
+    }
+
+    function updateStyles() {
+        const idSize = document.getElementById('idSizeInput').value;
+        const nameSize = document.getElementById('nameSizeInput').value;
+        document.documentElement.style.setProperty('--id-size', idSize + 'px');
+        document.documentElement.style.setProperty('--name-size', nameSize + 'px');
+    }
+
+    function updateCounts() {
+        // 학생 목록 수 계산
+        const studentCount = document.querySelectorAll('.student-row').length;
+        document.getElementById('dispStudentCount').innerText = studentCount;
+
+        // X표시(missing)가 아닌 좌석 수만 계산
+        const activeSeats = document.querySelectorAll('.seat:not(.missing)').length;
+        document.getElementById('dispSeatCount').innerText = activeSeats;
+    }
+
+    function validateAllRows() {
+        const rows = Array.from(document.querySelectorAll('.student-row'));
+        const data = rows.map(row => {
+            let id = "";
+            if(row.dataset.mode === 'detail') {
+                const g = row.querySelector('.in-grade').value.trim();
+                const c = row.querySelector('.in-class').value.trim();
+                const n = row.querySelector('.in-num').value.trim();
+                if(g || c || n) id = g + "-" + c + "-" + n.padStart(2, '0');
+            } else { id = row.querySelector('.in-id').value.trim(); }
+            const name = row.querySelector('.in-name').value.trim();
+            return { id, name, row };
+        });
+
+        rows.forEach(row => row.classList.remove('error-row'));
+        data.forEach((item, index) => {
+            if(!item.name && !item.id) return;
+            const isDuplicateId = item.id && data.some((other, idx) => idx !== index && other.id === item.id);
+            const isDuplicateName = item.name && data.some((other, idx) => idx !== index && other.name === item.name);
+            if(isDuplicateId || isDuplicateName) item.row.classList.add('error-row');
+        });
+    }
+
+    function importFromExcel(event) {
+        if (!confirm("엑셀을 불러오면 현재 명단이 대체됩니다. 계속하시겠습니까?")) return;
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, {type: 'array'});
+            const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+            if (rows.length === 0) return alert("엑셀에 데이터가 없습니다.");
+            
+            document.getElementById('studentList').innerHTML = '';
+            rows.forEach(row => {
+                const grade = row['학년'] || row['Grade'] || '';
+                const ban = row['반'] || row['Class'] || '';
+                const num = row['번호'] || row['No'] || row['Number'] || '';
+                const hakbun = row['학번'] || row['ID'] || '';
+                const name = row['성명'] || row['이름'] || row['Name'] || '';
+                const color = row['색상'] || row['색'] || row['Color'] || '#ffffff';
+                let id = hakbun ? hakbun.toString() : (grade.toString() + ban.toString() + num.toString().padStart(2, '0'));
+                addStudentRow(id, name, color);
+            });
+            validateAllRows();
+            updateCounts();
+            alert(`총 ${rows.length}명의 명단을 생성했습니다.`);
+            event.target.value = '';
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function exportToExcel() {
+        const mode = document.querySelector('input[name="inputMode"]:checked').value;
+        const students = Array.from(document.querySelectorAll('.student-row')).map(row => {
+            const name = row.querySelector('.in-name').value.trim();
+            const color = row.querySelector('.in-color').value;
+            if(mode === 'detail') {
+                return { '학년': row.querySelector('.in-grade').value, '반': row.querySelector('.in-class').value, '번호': row.querySelector('.in-num').value, '성명': name, '색상': color };
+            } else { return { '학번': row.querySelector('.in-id').value, '성명': name, '색상': color }; }
+        }).filter(s => s['성명'] !== "");
+        if (students.length === 0) return alert("저장할 명단이 없습니다.");
+        const ws = XLSX.utils.json_to_sheet(students);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "학생명단");
+        XLSX.writeFile(wb, `좌석배치_데이터_백업.xlsx`);
+    }
+
+    function addStudentRow(idVal = '', nameVal = '', colorVal = '', isManual = false) {
+        const mode = document.querySelector('input[name="inputMode"]:checked').value;
+        const list = document.getElementById('studentList');
+        const div = document.createElement('div');
+        div.className = 'student-row'; div.dataset.mode = mode;
+        const initialColor = colorVal || vividPastelPalette[0];
+        let inputs = '';
+        const sId = idVal.toString();
+        if(mode === 'detail') {
+            let g='', c='', n='';
+            if(sId.length >= 4) { g=sId[0]; c=sId[1]; n=parseInt(sId.substring(2)).toString(); }
+            else { n=sId; }
+            inputs = `<input type="text" value="${g}" class="w-small in-grade" placeholder="학" oninput="validateAllRows()"><input type="text" value="${c}" class="w-small in-class" placeholder="반" oninput="validateAllRows()"><input type="text" value="${n}" class="w-mid in-num" placeholder="번" oninput="validateAllRows()">`;
+        } else { inputs = `<input type="text" value="${idVal}" class="w-mid in-id" placeholder="학번" oninput="validateAllRows()">`; }
+        let chipsHtml = vividPastelPalette.map(c => `<div class="color-chip" style="background:${c}" onclick="setRowColor(this, '${c}')"></div>`).join('');
+        
+        div.innerHTML = `<div class="student-row-top"><input type="color" value="${initialColor}" class="in-color" style="width:30px; height:30px; border:none; background:none; cursor:pointer;">${inputs}
+            <input type="text" value="${nameVal}" class="w-full in-name" placeholder="성명" oninput="validateAllRows()">
+            <button onclick="this.parentElement.parentElement.remove(); validateAllRows(); updateCounts();" style="background:none; color:red;">✕</button></div>
+            <div class="palette">${chipsHtml}</div>`;
+        list.appendChild(div);
+        
+        updateCounts();
+
+        if (isManual) { div.querySelector('input[type="text"]').focus(); div.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+        validateAllRows();
+    }
+
+    function clearAllStudents() { 
+        if (confirm("모든 명단을 삭제하시겠습니까?")) { 
+            document.getElementById('studentList').innerHTML = ''; 
+            validateAllRows(); 
+            updateCounts();
+        } 
+    }
+    function setRowColor(chipEl, color) { chipEl.closest('.student-row').querySelector('.in-color').value = color; }
+
+    function getStudentData() {
+        return Array.from(document.querySelectorAll('.student-row')).map(row => {
+            let id = '';
+            if(row.dataset.mode === 'detail') {
+                const g = row.querySelector('.in-grade').value.trim();
+                const c = row.querySelector('.in-class').value.trim();
+                const n = row.querySelector('.in-num').value.trim();
+                if(g && c && n) id = g + c + n.padStart(2, '0'); else id = n;
+            } else { id = row.querySelector('.in-id').value.trim(); }
+            return { id, name: row.querySelector('.in-name').value.trim(), color: row.querySelector('.in-color').value };
+        }).filter(s => s.name !== "").sort((a, b) => a.id.localeCompare(b.id, undefined, {numeric: true}));
+    }
+
+    function generateGrid(isFirstLoad = false) {
+        if (!isFirstLoad) { if (!confirm("배치판을 새로 그리면 현재 배치 데이터가 초기화됩니다. 계속하시겠습니까?")) return; }
+        const r = document.getElementById('rows').value, c = document.getElementById('cols').value;
+        const grid = document.getElementById('seatingGrid');
+        grid.style.gridTemplateColumns = `repeat(${c}, 110px)`; grid.innerHTML = '';
+        for(let i=0; i < r * c; i++) {
+            const seat = document.createElement('div');
+            seat.className = 'seat'; seat.setAttribute('draggable', 'true');
+            seat.innerHTML = `<div class="seat-inner"><div class="s-id"></div><div class="s-name">빈자리</div></div>`;
+            seat.ondblclick = function() { 
+                // 수정됨: 학생이 배치된 자리(assigned)라면 색상 변경 모달을 띄움
+                if (this.classList.contains('assigned')) {
+                    openColorModal(this);
+                    return; 
+                }
+                this.classList.toggle('missing'); 
+                this.querySelector('.s-name').innerText = this.classList.contains('missing') ? 'X' : '빈자리'; 
+                updateCounts(); 
+            };
+            seat.ondragstart = function(e) { if(this.classList.contains('missing')) return e.preventDefault(); draggedElement = this; };
+            seat.ondragover = e => e.preventDefault();
+            seat.ondrop = function(e) {
+                e.preventDefault(); if(!draggedElement || draggedElement === this || this.classList.contains('missing')) return;
+                const srcAssigned = draggedElement.classList.contains('assigned'), trgAssigned = this.classList.contains('assigned');
+                const tempHTML = this.innerHTML, tempBg = this.style.backgroundColor;
+                this.innerHTML = draggedElement.innerHTML; this.style.backgroundColor = draggedElement.style.backgroundColor;
+                if(srcAssigned) this.classList.add('assigned'); else this.classList.remove('assigned');
+                draggedElement.innerHTML = tempHTML; draggedElement.style.backgroundColor = tempBg;
+                if(trgAssigned) draggedElement.classList.add('assigned'); else draggedElement.classList.remove('assigned');
+            };
+            grid.appendChild(seat);
+        }
+        updateCounts();
+    }
+
+    // --- 색상 변경 모달 관련 로직 ---
+    function initColorModal() {
+        const paletteContainer = document.getElementById('modalPalette');
+        // 기존 vividPastelPalette를 사용하여 칩 생성
+        vividPastelPalette.forEach(color => {
+            const chip = document.createElement('div');
+            chip.className = 'modal-chip';
+            chip.style.backgroundColor = color;
+            chip.onclick = () => changeSeatColor(color);
+            paletteContainer.appendChild(chip);
+        });
+    }
+
+    function openColorModal(seat) {
+        targetSeatForColorChange = seat;
+        document.getElementById('colorModal').style.display = 'flex';
+    }
+
+    function closeColorModal() {
+        document.getElementById('colorModal').style.display = 'none';
+        targetSeatForColorChange = null;
+    }
+
+    function changeSeatColor(color) {
+        if (targetSeatForColorChange) {
+            targetSeatForColorChange.style.backgroundColor = color;
+        }
+        closeColorModal();
+    }
+    // ----------------------------
+
+    function clearPlacement() {
+        document.querySelectorAll('.seat').forEach(s => {
+            s.classList.remove('assigned');
+            if(!s.classList.contains('missing')) { s.style.backgroundColor = '#fff'; s.querySelector('.s-id').innerText = ''; s.querySelector('.s-name').innerText = '빈자리'; }
+        });
+    }
+
+    function startRandomPlacement() {
+        if(!confirm("현재 배치를 지우고 무작위로 다시 배치하시겠습니까?")) return;
+        if(document.querySelectorAll('.error-row').length > 0) return alert("중복된 데이터가 있습니다.");
+        const students = getStudentData(); if(!students.length) return alert("학생 명단을 입력해주세요.");
+        const seats = Array.from(document.querySelectorAll('.seat:not(.missing)'));
+        if(students.length > seats.length) return alert("자리가 부족합니다.");
+        students.sort(() => Math.random() - 0.5); clearPlacement();
+        students.forEach((st, i) => { 
+            seats[i].classList.add('assigned'); seats[i].style.backgroundColor = st.color; 
+            seats[i].querySelector('.s-id').innerText = st.id; seats[i].querySelector('.s-name').innerText = st.name; 
+        });
+    }
+
+    function startNumberedPlacement() {
+        if(!confirm("현재 배치를 지우고 번호순으로 다시 배치하시겠습니까?")) return;
+        if(document.querySelectorAll('.error-row').length > 0) return alert("중복된 데이터가 있습니다.");
+        const students = getStudentData(); if(!students.length) return alert("학생 명단을 입력해주세요.");
+        const gridSeats = document.querySelectorAll('.seat');
+        const rows = parseInt(document.getElementById('rows').value), cols = parseInt(document.getElementById('cols').value);
+        clearPlacement(); let sIdx = 0;
+        for (let c = 0; c < cols; c++) {
+            for (let r = 0; r < rows; r++) {
+                if (sIdx >= students.length) break;
+                const seat = gridSeats[(r * cols) + c];
+                if (!seat.classList.contains('missing')) {
+                    const st = students[sIdx++];
+                    seat.classList.add('assigned'); seat.style.backgroundColor = st.color;
+                    seat.querySelector('.s-id').innerText = st.id; seat.querySelector('.s-name').innerText = st.name;
+                }
+            }
+        }
+    }
+
+    function saveHistory() {
+        const layout = Array.from(document.querySelectorAll('.seat')).map(s => ({
+            id: s.querySelector('.s-id').innerText, name: s.querySelector('.s-name').innerText,
+            color: s.style.backgroundColor, isMissing: s.classList.contains('missing'), isAssigned: s.classList.contains('assigned')
+        }));
+        const now = new Date();
+        const defaultName = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${now.getMinutes().toString().padStart(2,'0')} 배치`;
+        seatHistory.unshift({ title: defaultName, rows: document.getElementById('rows').value, cols: document.getElementById('cols').value, layout: layout });
+        localStorage.setItem('seatPlacementHistory_v4', JSON.stringify(seatHistory));
+        renderHistoryList(); alert('저장되었습니다.');
+    }
+
+    function renderHistoryList() {
+        const container = document.getElementById('historyList');
+        container.innerHTML = seatHistory.map((h, i) => `
+            <div class="history-item">
+                <span class="history-info" onclick="restoreHistory(${i})">🕒 ${h.title}</span>
+                <div>
+                    <button class="btn-edit" onclick="editHistoryTitle(${i})">수정</button>
+                    <button class="btn-del" onclick="deleteHistory(${i})">삭제</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function editHistoryTitle(i) {
+        const newTitle = prompt("이름 변경:", seatHistory[i].title);
+        if (newTitle) { seatHistory[i].title = newTitle; localStorage.setItem('seatPlacementHistory_v4', JSON.stringify(seatHistory)); renderHistoryList(); }
+    }
+
+    function restoreHistory(i) {
+        if(!confirm("선택한 배치로 복구하시겠습니까? 현재 배치된 상태는 사라집니다.")) return;
+        const h = seatHistory[i]; 
+        document.getElementById('rows').value = h.rows; document.getElementById('cols').value = h.cols;
+        generateGrid(true); 
+        const seats = document.querySelectorAll('.seat');
+        h.layout.forEach((data, idx) => {
+            if(data.isMissing) { seats[idx].classList.add('missing'); seats[idx].querySelector('.s-name').innerText = 'X'; }
+            else if(data.isAssigned) { 
+                seats[idx].classList.add('assigned'); seats[idx].style.backgroundColor = data.color; 
+                seats[idx].querySelector('.s-id').innerText = data.id; seats[idx].querySelector('.s-name').innerText = data.name; 
+            }
+        });
+        updateCounts();
+    }
+
+    function deleteHistory(i) { if(confirm('삭제하시겠습니까?')) { seatHistory.splice(i, 1); localStorage.setItem('seatPlacementHistory_v4', JSON.stringify(seatHistory)); renderHistoryList(); } }
+    function loadHistoryFromStorage() { const saved = localStorage.getItem('seatPlacementHistory_v4'); if(saved) seatHistory = JSON.parse(saved); renderHistoryList(); }
+    function saveMasterList() { 
+        if(document.querySelectorAll('.error-row').length > 0) return alert("중복된 데이터가 있습니다.");
+        const data = getStudentData(); localStorage.setItem('seat_final_v12', JSON.stringify(data)); alert('명단이 저장되었습니다.'); 
+    }
+    function loadMasterList() { const saved = localStorage.getItem('seat_final_v12'); if (saved) JSON.parse(saved).forEach(st => addStudentRow(st.id, st.name, st.color)); else for(let i=0; i<3; i++) addStudentRow(); validateAllRows(); }
+    function changeInputMode() { const currentData = getStudentData(); document.getElementById('studentList').innerHTML = ''; currentData.forEach(st => addStudentRow(st.id, st.name, st.color)); validateAllRows(); }
+</script>
+</body>
+</html>
